@@ -327,6 +327,21 @@ public final class DumpLayout {   // PEANUTS: the library previews the same snap
         return f;
     }
 
+    /** NSO IDs of selected modules, used only by the provisional generic path. */
+    private static Map<String, String> genericModuleIds(File dump, long version) {
+        Map<String, String> out = new LinkedHashMap<>();
+        File exefs = new File(path(dump, version, "exefs"));
+        File[] modules = exefs.listFiles(File::isFile);
+        if (modules == null) return out;
+        for (File module : modules) {
+            String name = module.getName();
+            if (!(name.equals("main") || name.equals("sdk") || name.matches("subsdk[0-9]"))) continue;
+            try { out.put(name, DumpCheck.nsoBuildId(module)); }
+            catch (IOException ignored) { /* incomplete module sets fail later in Prepare */ }
+        }
+        return out;
+    }
+
     private static String find(Found f, File dump, boolean anyBuild) {
         String fn = dump.getName();
         boolean nup = Nup.isNup(dump);
@@ -374,6 +389,26 @@ public final class DumpLayout {   // PEANUTS: the library previews the same snap
             try { other = Pack.playableIdOf(dump); } catch (IOException e) { other = f.titleId; }
             return other.equals(f.titleId) ? Profile.missing(f.titleId, null) : Profile.notIncluded(f.titleId, null);
         }
+        if (Profile.isExperimental(f.titleId)) {
+            if (nup) {
+                f.detail = "The experimental builder needs an extracted folder dump, not a .nup container.";
+                return "This unlisted Switch 2 title needs an extracted folder dump (base/ and updates/), not a .nup file.";
+            }
+            for (int i = have.size() - 1; i >= 0 && f.version < 0; i--) {
+                long candidate = have.get(i);
+                if (!exists(dump, candidate, "exefs/main.npdm") || !exists(dump, candidate, "exefs/main") || !hasRomfs(dump, candidate)) continue;
+                Map<String, String> ids = genericModuleIds(dump, candidate);
+                if (!ids.containsKey("main")) continue;
+                f.version = candidate; f.untested = true; f.buildIds.putAll(ids);
+            }
+            if (f.version < 0) {
+                f.detail = "No complete S2 candidate with main.npdm, main NSO and RomFS was found.";
+                return "The experimental builder could not infer a profile: check that the dump contains main.npdm, main and a complete RomFS.";
+            }
+            f.otherBuild = !anyBuild;
+            f.detail = "A provisional NVN runtime profile will be inferred from this dump; it is not verified.";
+            if (!anyBuild) return "This Switch 2 title has no verified profile in this APK. A temporary NVN profile can be inferred, but compatibility is not guaranteed. Choose Try anyway to continue.";
+        } else {
         Map<Long, Map<String, String>> builds = prof.buildMap();
         for (int i = have.size() - 1; i >= 0 && f.version < 0; i--) {
             long v = have.get(i);
@@ -407,6 +442,7 @@ public final class DumpLayout {   // PEANUTS: the library previews the same snap
             f.detail = "The dump holds " + describe(dump) + ".\n" + prof.supported();
             return "This dump holds " + prof.name + " (" + Profile.versionName(have.get(have.size() - 1)) + "), not a build this app supports (it supports " + prof.supportedShort()
                     + "). Dump that version, or Try anyway: parts of the picture are likely to be missing, or it may not start or crash.";
+        }
         }
         long v = f.version;
         String where = nup ? fn + ":" + selector(dump, v, false) : name(v);

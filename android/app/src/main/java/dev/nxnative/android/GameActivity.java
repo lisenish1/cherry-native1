@@ -1382,6 +1382,17 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                     "DM_ROMFS=" + romfs, "DM_SAVE=" + save, "DM_TEMP=" + temp, "DM_ROOT=" + root, "DM_AOC_DIR=" + aoc,
                     "HOME=" + files, "TMPDIR=" + getCacheDir(), "DM_BUILD_COMMIT=" + BuildConfig.NX_COMMIT,
                     "DM_CTL=" + new File(files, "ctl.txt"), "NX_EXIT_RECORD=" + ExitWatch.record(this)));   // live control lines (android/TESTING.md "Live control", android/tools/nxctl.sh); DM_CTL= in env.txt turns it off
+            if (Profile.isExperimental(id)) {
+                File runtimeProfile = new File(packDir, "game.tsv");
+                String modules = String.join(" ", pack.modules);
+                String build = String.valueOf(pack.version) + "\t" + String.join("\t", pack.builds);
+                String problem = Native.configureGeneric(runtimeProfile.getPath(), id, modules, build);
+                if (problem != null) throw new IOException("The generated experimental profile was refused: " + problem);
+                env.add("DM_PROFILE_PATH=" + runtimeProfile.getPath());
+                env.add("DM_PROFILE_TITLE_ID=" + id);
+                env.add("DM_PROFILE_MODULES=" + modules);
+                env.add("DM_PROFILE_BUILD=" + build);
+            }
             // 297 S2: a Switch 1 game: the S1 host (Peanuts 0.1.11, generic) takes its title's profile.bin and seed (DM_PROFILE_PATH / DM_PROFILE_SEED), and the keys for a
             // direct NSP/XCI, as Peanuts' GameActivity
             if (Native.s1) {

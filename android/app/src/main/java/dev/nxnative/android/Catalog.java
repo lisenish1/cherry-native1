@@ -16,7 +16,7 @@ public final class Catalog {
     public static boolean supported(String titleId) {
         if (titleId == null || titleId.length() != 16) return false;
         String id = titleId.toUpperCase(Locale.ROOT);
-        return (id.startsWith("04") || id.startsWith("01")) && Names.MAP.containsKey(id);
+        return ((id.startsWith("04") || id.startsWith("01")) && Names.MAP.containsKey(id)) || Profile.isExperimental(id);
     }
 
     /** Every supported title with its catalog name (both consoles) */

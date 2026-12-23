@@ -14,6 +14,13 @@ add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../../../../dm/peanuts/import ${
 get_filename_component(NX_REPO_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../../../../.. ABSOLUTE)
 add_compile_options(-ffile-prefix-map=${NX_REPO_ROOT}/=)
 string(REPLACE "," ";" games "${NX_GAMES}")
+if(NX_GENERIC_HOST)
+  add_library(nxlaunch SHARED nxlaunch.c ${CMAKE_CURRENT_SOURCE_DIR}/../../../../../dm/peanuts/peanuts_jni.c)
+  target_include_directories(nxlaunch PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../../../host/generic ${CMAKE_CURRENT_SOURCE_DIR}/../../../../../dm/host/android ${CMAKE_CURRENT_SOURCE_DIR}/../../../../../dm/gfx/vk_android)
+  target_compile_options(nxlaunch PRIVATE -O2 -g -Wall -Wextra -Wno-unused-parameter)
+  target_link_options(nxlaunch PRIVATE -Wl,--no-undefined)
+  target_link_libraries(nxlaunch PRIVATE nxhost android log)
+endif()
 foreach(g ${games})
   add_library(nxlaunch_${g} SHARED nxlaunch.c ${CMAKE_CURRENT_SOURCE_DIR}/../../../../../dm/peanuts/peanuts_jni.c)   # EVOLVED: 274 §2 — dev.peanuts.Bridge's page methods (weak: no companion here)
   target_include_directories(nxlaunch_${g} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../../../../dm/host/android ${CMAKE_CURRENT_SOURCE_DIR}/../../../../../dm/gfx/vk_android)   # the host's launcher interface

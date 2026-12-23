@@ -117,7 +117,14 @@ static void host_preload(int argc, char **argv) {
     { void dm_term_install(void); dm_term_install(); }   // SIGTERM graceful exit (hle_lifecycle.c)
     { void crash_set_dump_hook(void (*)(void)); void svc_thread_dump(void); crash_set_dump_hook(svc_thread_dump); }   // Dump guest thread state on a crash
 #ifdef DM_GENERIC_HOST
-    if (!dm_generic.nmodules || argc != 2) die("the shared host needs the selected pack's validated runtime profile");
+    if (!dm_generic.nmodules) {
+        const char *profile = getenv("DM_PROFILE_PATH"), *title = getenv("DM_PROFILE_TITLE_ID");
+        const char *modules = getenv("DM_PROFILE_MODULES"), *build = getenv("DM_PROFILE_BUILD");
+        if (!profile || !title || !modules || !build) die("the shared host needs the selected pack's validated runtime profile");
+        const char *problem = generic_profile_read(&dm_generic, profile, title, modules, build);
+        if (problem) die("the shared host runtime profile is invalid: %s", problem);
+    }
+    if (!dm_generic.nmodules || argc != 2) die("the shared host needs one game folder and a validated runtime profile");
     const char *names[DM_GENERIC_MAX_MODULES];
 #else
     const char *names[argc + DM_GAME_NMOD];

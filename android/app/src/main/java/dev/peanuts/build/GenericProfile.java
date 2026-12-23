@@ -15,8 +15,6 @@ import java.nio.file.StandardCopyOption;
 import java.util.Collections;
 import java.util.List;
 
-import dev.nxnative.android.BuildConfig;
-
 /** Makes the generic host's per-title APK assets, and the game's pairs from tools.zip, available as ordinary files to the game and pack processes. */
 public final class GenericProfile {
     private GenericProfile() {}
@@ -29,8 +27,8 @@ public final class GenericProfile {
 
     /** A modded pack can supply its own module list in profile.bin. Its pipeline seed still comes from the APK. */
     public static List<String> envLines(Context c, String titleId, File packDir) throws IOException {
-        // 303: the S1 host is always the generic one, though Cherry's S2 build is not (NX_GENERIC_HOST false left DM_PROFILE_PATH unset: host FATAL at start)
-        if (titleId == null || titleId.isEmpty() || !(BuildConfig.NX_GENERIC_HOST || dev.nxnative.android.Chains.s1(titleId))) return Collections.emptyList();
+        // This profile.bin asset format belongs to the Peanuts Switch 1 host. The S2 generic host reads a generated game.tsv.
+        if (titleId == null || titleId.isEmpty() || !dev.nxnative.android.Chains.s1(titleId)) return Collections.emptyList();
         File dir = new File(c.getFilesDir(), "peanuts/profiles");
         Files.createDirectories(dir.toPath());
         long installed;

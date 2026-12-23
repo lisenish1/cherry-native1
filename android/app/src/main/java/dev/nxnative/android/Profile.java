@@ -728,6 +728,17 @@ final class Profile {
     static boolean isS1(String titleId) { Profile p = of(titleId); return p != null && p.s1; }
 
     private static List<Profile> all;
+    private static final java.util.concurrent.ConcurrentHashMap<String, Profile> GENERIC = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** An unlisted S2 title accepted only by this experimental APK. */
+    static boolean isExperimental(String titleId) {
+        if (!BuildConfig.NX_GENERIC_HOST || titleId == null) return false;
+        String id = titleId.toUpperCase(Locale.ROOT);
+        if (!id.matches("04[0-9A-F]{14}")) return false;
+        for (Profile p : all()) if (p.titleId.equals(id)) return false;
+        return true;
+    }
+
 
     /** The games this APK runs, in build.gradle's order (the first is the default) */
     static synchronized List<Profile> all() {
@@ -737,7 +748,11 @@ final class Profile {
 
     /** This APK's profile of a title ID, null when it has none */
     static Profile of(String titleId) {
-        for (Profile p : all()) if (p.titleId.equals(titleId)) return p;
+        if (titleId == null) return null;
+        String id = titleId.toUpperCase(Locale.ROOT);
+        for (Profile p : all()) if (p.titleId.equals(id)) return p;
+        if (isExperimental(id))
+            return GENERIC.computeIfAbsent(id, key -> new Profile(key, key, 0, "unknown", "", "", "bring-up"));
         return null;
     }
 

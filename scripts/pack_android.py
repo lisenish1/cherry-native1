@@ -864,6 +864,38 @@ def place_cheats(g, out):
     if files: print(f'cheats: {", ".join(f.name for f in files)} into {d}')
 
 
+def make_generic_profile(app, version, dump, exe, romfs):
+    """Infer a temporary profile for an unlisted Switch 2 NVN game in the experimental APK."""
+    if os.environ.get('NX_GENERIC_HOST') != '1' or not f'{app:016X}'.startswith('04'):
+        raise Error(f'no profile dm/games/{app:016X}: experimental mode is limited to Switch 2')
+    if pack_dump.nup.is_nup(dump):
+        raise Error('experimental auto-profiling currently requires an extracted folder dump, not a .nup')
+    roots = [Path(p) for p in os.environ.get('DM_GAMES_DIR', '').split(os.pathsep) if p]
+    if not roots: raise Error('DM_GAMES_DIR is not set for experimental profile generation')
+    pdir = roots[0] / f'{app:016X}'
+    if (pdir / 'game.tsv').is_file():
+        raise Error(f'{pdir}/game.tsv exists but cannot be loaded; refusing to overwrite the existing profile')
+    sys.path.insert(0, str(REPO / 'dm/tools'))
+    import profile_guess
+    facts = profile_guess.facts_of(exe, romfs)
+    if facts.get('program') not in (None, app):
+        raise Error(f"NPDM program ID {facts['program']:016X} does not match title {app:016X}")
+    nro_imports = profile_guess.romfs_nro_imports(romfs)
+    guessed = profile_guess.guess(facts, nro_imports=nro_imports)
+    modules = guessed['modules'][0].split()
+    graphics = profile_guess.build_sources(exe, romfs, modules).get('graphics', ('unknown', ''))[0]
+    if graphics != 'nvn':
+        raise Error(f'the generic experimental host currently supports NVN only; this dump was identified as {graphics}')
+    pdir.mkdir(parents=True, exist_ok=True)
+    profile_guess.write_provisional(
+        pdir, app,
+        {'F': facts, 'name': f'{app:016X}', 'version': str(version), 'display': '', 'survey': 'on-device experimental scan'},
+        guessed,
+        extra_rows=['mem_used\t0x4000000', 'provisional\t1', f'graphics\t{graphics}'])
+    print(f'[YELLOW] provisional profile inferred for {app:016X}: NVN only; not a verified game profile', flush=True)
+    return game.load(f'{app:016X}')
+
+
 def main():
     ap = argparse.ArgumentParser(description='Pack a dumped game for the Android launcher: its code modules rewritten with --target android, no RomFS')
     ap.add_argument('game', type=Path, help='the game folder (base/exefs, base/romfs or an update\'s romfs, updates/<version>/, dlc/), or a .nup file')
@@ -904,21 +936,24 @@ def main():
             app = pack_dump.program_id(vdir / 'exefs/main.npdm')
             if (app & pack_dump.TITLE_NUMBER & ~0xFF) != (app0 & pack_dump.TITLE_NUMBER) or (app & 0xFF) != a.program:
                 raise Error(f'{vdir}: program ID {app:016X} is not program {a.program} of {app0:016X}')
-        try: g = game.load(f'{app:016X}')
-        except SystemExit: raise Error(f'no profile dm/games/{app:016X}: the Android pack needs one (build_ipa_from_nsp.py makes a provisional one)') from None
         if not a.program:
             ver = a.version if a.version is not None else max(vers, default=0)
             if ver and ver not in vers: raise Error(f'no updates/{ver} (have: {", ".join(map(str, sorted(vers))) or "none"})')
+        if a.program: exe, romfs = vdir / 'exefs', vdir / 'romfs'
+        else:
+            vdir = pack_dump.version_dir(folder, vers, ver)
+            exe, romfs = pack_dump.version_part(folder, vers, ver, 'exefs'), pack_dump.version_part(folder, vers, ver, 'romfs')
+        if not (exe / 'main.npdm').is_file() or not romfs.is_dir(): raise Error(f'{vdir}: no exefs/main.npdm and romfs (neither its own nor the base\'s)')
+        if (pid := pack_dump.program_id(exe / 'main.npdm')) != app: raise Error(f'{vdir}: program ID {pid:016X}, the base is {app:016X}')
+        try: g = game.load(f'{app:016X}')
+        except SystemExit:
+            if os.environ.get('NX_GENERIC_HOST') != '1':
+                raise Error(f'no profile dm/games/{app:016X}: the Android pack needs one (build_ipa_from_nsp.py makes a provisional one)') from None
+            g = make_generic_profile(app, ver, folder, exe, romfs)
         for tid, p in sorted(dlc.items()):   # the add-on's content meta record: the game version it needs (pack_dump.dlc_required_version)
             if (need := pack_dump.dlc_required_version(p)) > ver:
                 print(f'[RED] DLC {tid:016X} needs game version {need} or later (its content meta record); this pack is version {ver}: the game may not use it', flush=True)
         a.pack_ver = ver   # the version packed: the shaders only another version of the profile's shader_versions has may be lacking (may_lack)
-        if a.program: exe, romfs = vdir / 'exefs', vdir / 'romfs'
-        else:
-            vdir = pack_dump.version_dir(folder, vers, ver)
-            exe, romfs = pack_dump.version_part(folder, vers, ver, 'exefs'), pack_dump.version_part(folder, vers, ver, 'romfs')   # its own, else the base's
-        if not (exe / 'main.npdm').is_file() or not romfs.is_dir(): raise Error(f'{vdir}: no exefs/main.npdm and romfs (neither its own nor the base\'s)')
-        if (pid := pack_dump.program_id(exe / 'main.npdm')) != app: raise Error(f'{vdir}: program ID {pid:016X}, the base is {app:016X}')
         mods = dump_modules(g, exe)
         srcs = {m: exe / m for m in mods}
         if missing := [m for m in mods if not srcs[m].is_file()]: raise Error(f'{exe}: no {", ".join(missing)} (the profile\'s modules are {" ".join(mods)})')

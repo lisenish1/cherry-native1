@@ -1153,9 +1153,36 @@ public final class PackService extends Service {
         // (DM_UE_HOST) goes through the same host_preload() that loads the profile, so it needs DM_PROFILE_PATH/DM_PROFILE_SEED too, inherited from this process' env
         // 307: a Switch 1 job's decoder runs in the S1 generic host (libnxhost_s1.so): libnxhost_<title ID>.so exists only for S2 games, and EA FC 27's .cas
         // shader streams all failed ("dlopen failed: library libnxhost_0100C49025D3E000.so not found"), so the build found no shaders
-        PackEngine.setenv("DM_UE_HOST_LIB", Chains.s1(j.titleId()) ? "libnxhost_s1.so" : BuildConfig.NX_GENERIC_HOST ? "libnxhost.so" : "libnxhost_" + j.titleId() + ".so");
+        boolean experimentalHost = Profile.isExperimental(j.titleId());
+        PackEngine.setenv("NX_GENERIC_HOST", experimentalHost ? "1" : "");
+        PackEngine.setenv("DM_GAMES_DIR", experimentalHost ? new File(od, "profiles").getPath() : "");
+        PackEngine.setenv("DM_GAMES_FIRST", experimentalHost ? "1" : "");
+        PackEngine.setenv("DM_UE_HOST_LIB", Chains.s1(j.titleId()) ? "libnxhost_s1.so" : experimentalHost ? "libnxhost.so" : "libnxhost_" + j.titleId() + ".so");
         for (String kv : dev.peanuts.build.GenericProfile.envLines(this, j.titleId())) {
             int eq = kv.indexOf('='); PackEngine.setenv(kv.substring(0, eq), kv.substring(eq + 1));
+        }
+        // An Oodle decoder worker is a separate process; pass it the same generated profile.
+        if (experimentalHost) {
+            File runtimeProfile = new File(new File(od, "profiles"), j.titleId() + "/game.tsv");
+            String runtimeModules = "", runtimeBuild = "";
+            if (runtimeProfile.isFile()) {
+                for (String row : Files.readAllLines(runtimeProfile.toPath(), StandardCharsets.UTF_8)) {
+                    if (row.startsWith("modules\t")) runtimeModules = row.substring(8).trim();
+                    else if (row.startsWith("build\t")) {
+                        String[] fields = row.split("\\t", -1);
+                        if (fields.length >= 4) runtimeBuild = fields[1] + "\t" + String.join("\t", java.util.Arrays.copyOfRange(fields, 3, fields.length));
+                    }
+                }
+            }
+            PackEngine.setenv("DM_PROFILE_PATH", runtimeProfile.getPath());
+            PackEngine.setenv("DM_PROFILE_TITLE_ID", j.titleId());
+            PackEngine.setenv("DM_PROFILE_MODULES", runtimeModules);
+            PackEngine.setenv("DM_PROFILE_BUILD", runtimeBuild);
+        } else {
+            PackEngine.setenv("DM_PROFILE_PATH", "");
+            PackEngine.setenv("DM_PROFILE_TITLE_ID", "");
+            PackEngine.setenv("DM_PROFILE_MODULES", "");
+            PackEngine.setenv("DM_PROFILE_BUILD", "");
         }
         PackEngine.setenv("DM_UE_MODULES", pack.getPath());
         PackEngine.setenv("DM_SPLIT_DIRECT", "1");   // a targeted file whose map sources name their containers (#BNSH@ / #BAHS@ / #IDRK@ offsets) is read at those containers only, not whole // PEANUTS

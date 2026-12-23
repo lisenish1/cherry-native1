@@ -21,6 +21,7 @@ final class Native {
         // 297 S2: a Switch 1 game (0100..., Peanuts 0.1.11's catalog) runs on the S1 engine: libnxhost_s1.so / libnxlaunch_s1.so, the generic host of Peanuts, whose
         // title data comes from its profile.bin (DM_PROFILE_PATH, GenericProfile.envLines), so Profile.missing (one compiled-in host per title) does not apply.
         // Switch 2 titles (0400...) load as before and never load an _s1 library
+        boolean generic = Profile.isExperimental(titleId);
         if (!Catalog.supported(titleId)) { String w = Profile.missing(titleId, null); throw new IllegalStateException(w != null ? w : "This app version does not run " + titleId + "."); }   // 298 item 2
         if (titleId.startsWith("01")) {
             try { System.loadLibrary("nxhost_s1"); System.loadLibrary("nxlaunch_s1"); }
@@ -31,9 +32,8 @@ final class Native {
         String why = Profile.missing(titleId, null);
         if (why != null) throw new IllegalStateException(why);
         try {
-            // PEANUTS: -PnxGenericHost=true builds one libnxhost.so/libnxlaunch.so for every title instead of a pair per title;
-            // the title's own data comes from its profile.bin at start (DM_PROFILE_PATH, dm/host/main.c host_preload), not from which library got loaded.
-            if (BuildConfig.NX_GENERIC_HOST) { System.loadLibrary("nxhost"); System.loadLibrary("nxlaunch"); }
+            // Only an unlisted Switch 2 title takes the shared runtime-profile host; known titles keep their verified hosts.
+            if (generic) { System.loadLibrary("nxhost"); System.loadLibrary("nxlaunch"); }
             else { System.loadLibrary("nxhost_" + titleId); System.loadLibrary("nxlaunch_" + titleId); }
         } catch (UnsatisfiedLinkError e) {
             throw new IllegalStateException("The host of " + titleId + " cannot be loaded: " + e.getMessage());
@@ -43,6 +43,9 @@ final class Native {
 
     /** Starts nxhost_main(args) on a thread with an 8 MB stack after setting env (KEY=VALUE) and sending stdout / stderr to logPath. 0 = started. */
     static native int start(String[] args, String[] env, String logPath, String cwd);
+
+    /** Validate and publish a generated game.tsv before the shared host starts. */
+    static native String configureGeneric(String path, String titleId, String modules, String build);
 
     /** A launcher line in the host's log. */
     static native void note(String line);
