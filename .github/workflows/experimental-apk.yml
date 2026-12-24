@@ -15,8 +15,7 @@ concurrency:
 jobs:
   build:
     name: Cherry Native AnyGame experimental APK
-    # Both Android packer stages are cross-compiled with the NDK; the S1 tree
-    # includes a documented Linux stage wrapper. Avoid GitHub's macOS capacity outage.
+    # Linux builds both NDK stages; avoids the recurring GitHub macOS runner outage.
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     steps:
@@ -33,13 +32,19 @@ jobs:
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           dotnet-version: '10.0.x'
-      - uses: android-actions/setup-android@v3
+      - name: Use the Android SDK preinstalled on the runner
+        run: |
+          echo "ANDROID_HOME=/usr/local/lib/android/sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=/usr/local/lib/android/sdk" >> "$GITHUB_ENV"
+          echo "/usr/local/lib/android/sdk/cmdline-tools/16.0/bin" >> "$GITHUB_PATH"
+          echo "/usr/local/lib/android/sdk/platform-tools" >> "$GITHUB_PATH"
+          test -x /usr/local/lib/android/sdk/cmdline-tools/16.0/bin/sdkmanager
       - name: Install Linux build utilities
         run: |
           sudo apt-get update
           sudo apt-get install -y zsh cmake ninja-build
           python -m pip install --disable-pip-version-check fonttools
-      - name: Install Android SDK and NDK
+      - name: Install Android SDK and NDK packages
         run: |
           yes | sdkmanager --licenses
           sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
