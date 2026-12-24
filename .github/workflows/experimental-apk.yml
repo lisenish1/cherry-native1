@@ -15,18 +15,14 @@ concurrency:
 jobs:
   build:
     name: Cherry Native AnyGame experimental APK
-    # Use the stable macOS 26 image to avoid repeated queue timeouts on xcode-27.
-    # The Android NativeAOT/NDK build only requires the installed Xcode toolchain.
-    runs-on: macos-26
-    timeout-minutes: 180
+    # Both Android packer stages are cross-compiled with the NDK; the S1 tree
+    # includes a documented Linux stage wrapper. Avoid GitHub's macOS capacity outage.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Show Apple toolchain
-        run: |
-          uname -m
-          xcodebuild -version
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -38,21 +34,55 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - uses: android-actions/setup-android@v3
+      - name: Install Linux build utilities
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zsh cmake ninja-build
+          python -m pip install --disable-pip-version-check fonttools
       - name: Install Android SDK and NDK
         run: |
           yes | sdkmanager --licenses
           sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
-      - name: Install native build utilities
-        run: brew install ninja cmake
-      - name: Install Metal toolchain
-        run: xcodebuild -downloadComponent MetalToolchain
-      - name: Build Android packer dependencies
+      - name: Build Switch 2 on-device packer stage
         run: zsh android/ondevice/build.sh "$RUNNER_TEMP/nxpack"
+      - name: Build Peanuts packer stage on Linux
+        run: zsh s1/peanuts/scripts/ondevice-stage.sh "$RUNNER_TEMP/s1nxpack"
+      - name: Combine Switch 2 and Switch 1 packer assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          S="$RUNNER_TEMP/nxpack/stage"
+          S1="$RUNNER_TEMP/s1nxpack/stage"
+          mkdir -p "$S/lib" "$S/python/bin" "$S/python/lib/python3.14/site-packages/lz4/frame"
+          cp "$S1/lib/libdmsh_xlate.so" "$S/lib/libdmsh_xlate_s1.so"
+          for lib in libdmsh_spvn.so libdmsh_rwspin.so libunoodle.so; do
+            cp "$S1/lib/$lib" "$S/lib/$lib"
+          done
+          cp "$S1/python/bin/nxpack_worker" "$S/python/bin/nxpack_worker"
+          cp "$S1/python/lib/python3.14/site-packages/lz4/frame/"*.py "$S/python/lib/python3.14/site-packages/lz4/frame/"
+          cp "$S1/python/lib/python3.14/lib-dynload/_nxyaz0.cpython-314-aarch64-linux-android.so" "$S/python/lib/python3.14/lib-dynload/"
+          cp "$S1/python/lib/python3.14/lib-dynload/_nxaes.cpython-314-aarch64-linux-android.so" "$S/python/lib/python3.14/lib-dynload/"
+          for f in \
+            lib/libpython3.14.so lib/libnxpack.so lib/libzbicdec.so lib/libcra.so \
+            lib/libdmsh_xlate.so lib/libdmsh_xlate_s1.so lib/libSPIRV-Tools-shared.so \
+            lib/libdmsh_spvn.so lib/libdmsh_rwspin.so lib/libunoodle.so \
+            python/bin/nxpack_worker \
+            python/lib/python3.14/site-packages/lz4/frame/__init__.py \
+            python/lib/python3.14/lib-dynload/_nxyaz0.cpython-314-aarch64-linux-android.so \
+            python/lib/python3.14/lib-dynload/_nxaes.cpython-314-aarch64-linux-android.so; do
+            test -s "$S/$f" || { echo "Missing packer stage file: $S/$f"; exit 1; }
+          done
+          echo "Merged packer stage is complete."
       - name: Build distinct experimental APK
         run: |
           cd android/app
-          ./gradlew apk -PnxGenericHost=true -PnxApp=anygame -PnxLabel="Cherry Native AnyGame" -PnxVersion=0.1-anygame-exp -PnxPackStage="$RUNNER_TEMP/nxpack/stage"
+          ./gradlew --no-daemon apk \
+            -PnxGenericHost=true \
+            -PnxApp=anygame \
+            -PnxLabel="Cherry Native AnyGame" \
+            -PnxVersion=0.1-anygame-exp \
+            -PnxPackStage="$RUNNER_TEMP/nxpack/stage"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cherry-native-anygame-experimental
