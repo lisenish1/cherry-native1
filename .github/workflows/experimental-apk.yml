@@ -15,12 +15,18 @@ concurrency:
 jobs:
   build:
     name: Cherry Native AnyGame experimental APK
-    runs-on: xcode-27
+    # Use the stable macOS 26 image to avoid repeated queue timeouts on xcode-27.
+    # The Android NativeAOT/NDK build only requires the installed Xcode toolchain.
+    runs-on: macos-26
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Show Apple toolchain
+        run: |
+          uname -m
+          xcodebuild -version
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
